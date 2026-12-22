@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#162038">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="현장조사 지도">
+<title>현장조사 지도</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css">
+<style>
+  :root{
+    --navy:#162038; --accent:#2563eb; --accent-soft:#e8f0fe; --bg:#f6f8fb; --card:#fff; --line:#e2e8f0;
+    --text:#111827; --muted:#6b7280; --faint:#9ca3af; --green:#15803d; --green-soft:#dcfce7; --red:#b91c1c; --orange:#c2410c;
+    --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic","맑은 고딕",system-ui,sans-serif;color:var(--text);background:var(--bg);overflow:hidden}
+  #map{position:fixed;inset:0}
+  .ol-zoom{display:none}
+  .ol-attribution{display:none}
+  .ol-scale-line{left:auto;right:12px;bottom:calc(84px + var(--safe-b));background:rgba(22,32,56,.55)}
+
+  /* 위쪽 */
+  #top{position:fixed;left:10px;right:10px;top:calc(10px + var(--safe-t));display:flex;gap:8px;z-index:5}
+  #searchBox{flex:1;display:flex;align-items:center;background:var(--card);border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.15);padding:0 6px 0 12px;height:44px}
+  #searchBox input{flex:1;border:0;outline:0;font-size:15px;background:transparent;min-width:0}
+  #searchBox button{border:0;background:transparent;font-size:18px;color:var(--muted);width:36px;height:36px}
+  #results{position:fixed;left:10px;right:10px;top:calc(60px + var(--safe-t));z-index:6;background:var(--card);border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.18);max-height:50vh;overflow:auto;display:none}
+  #results div{padding:11px 14px;border-bottom:1px solid var(--line);font-size:14px}
+  #results div small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+
+  /* 측점 표시 */
+  #readout{position:fixed;left:50%;transform:translateX(-50%);top:calc(62px + var(--safe-t));z-index:4;background:var(--navy);color:#fff;border-radius:14px;padding:9px 16px;box-shadow:0 4px 14px rgba(0,0,0,.25);display:none;text-align:center;min-width:220px}
+  #readout .sta{font-size:20px;font-weight:700;letter-spacing:.3px}
+  #readout .sub{font-size:12px;color:#a0aecc;margin-top:2px}
+
+  /* 오른쪽 버튼 */
+  .fabs{position:fixed;right:12px;bottom:calc(150px + var(--safe-b));display:flex;flex-direction:column;gap:10px;z-index:4}
+  .fab{width:48px;height:48px;border-radius:14px;border:0;background:var(--card);box-shadow:0 2px 10px rgba(0,0,0,.18);font-size:20px;display:flex;align-items:center;justify-content:center;color:var(--text)}
+  .fab.on{background:var(--accent);color:#fff}
+  .fab svg{width:22px;height:22px}
+
+  /* 아래 시트 */
+  #sheet{position:fixed;left:0;right:0;bottom:0;z-index:7;background:var(--card);border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18);transition:transform .25s ease;padding-bottom:var(--safe-b);max-height:72vh;display:flex;flex-direction:column}
+  #sheet.closed{transform:translateY(calc(100% - 64px - var(--safe-b)))}
+  #grab{padding:8px 0 4px;display:flex;justify-content:center}
+  #grab i{width:40px;height:5px;border-radius:3px;background:#cbd5e1}
+  #tabs{display:flex;gap:4px;padding:0 10px 8px}
+  #tabs button{flex:1;border:0;background:#f1f5f9;border-radius:10px;padding:9px 0;font-size:14px;color:var(--muted);font-weight:600}
+  #tabs button.on{background:var(--accent-soft);color:var(--accent)}
+  #panes{overflow:auto;padding:4px 14px 18px;flex:1}
+  .pane{display:none}.pane.on{display:block}
+  h4{margin:14px 0 8px;font-size:13px;color:var(--muted);font-weight:700}
+  .row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #f1f5f9}
+  .row .name{flex:1;font-size:14px;min-width:0}
+  .row .name small{display:block;color:var(--faint);font-size:11px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sw{width:14px;height:14px;border-radius:4px;flex:none}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 14px;font-size:14px;color:var(--text)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.small{padding:5px 10px;font-size:12px;white-space:nowrap;flex:none}
+  .btn.danger{color:var(--red)}
+  .pill{font-size:11px;padding:2px 7px;border-radius:9px;background:var(--accent-soft);color:var(--accent);flex:none}
+  input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:none}
+  select,input[type=text]{font-size:14px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;width:100%}
+  .seg{display:flex;background:#f1f5f9;border-radius:10px;padding:3px}
+  .seg button{flex:1;border:0;background:transparent;padding:8px 0;border-radius:8px;font-size:13px;color:var(--muted)}
+  .seg button.on{background:#fff;color:var(--accent);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .grp{display:flex;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid var(--line);font-weight:700;font-size:14px}
+  .grp .chev{width:18px;color:var(--muted);transition:transform .2s}
+  .grp.open .chev{transform:rotate(90deg)}
+  .grp .cnt{margin-left:auto;font-weight:400;font-size:12px;color:var(--muted)}
+  .hint{font-size:12px;color:var(--muted);line-height:1.55}
+  .empty{padding:18px 0;color:var(--muted);font-size:13px;text-align:center}
+
+  /* 지도 위 팝업 */
+  #popup{position:fixed;left:10px;right:10px;bottom:calc(76px + var(--safe-b));z-index:8;background:var(--card);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);max-height:46vh;overflow:auto;display:none;padding:12px 14px}
+  #popup .close{position:absolute;right:8px;top:6px;border:0;background:transparent;font-size:20px;color:var(--muted)}
+  #popup h5{margin:4px 0 6px;font-size:14px}
+  #popup .kv{font-size:12px;color:var(--muted);margin:2px 0}
+  #popup .item{padding:8px 0;border-top:1px solid #f1f5f9}
+  #popup .item b{font-size:13px}
+  #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + var(--safe-b));background:rgba(17,24,39,.9);color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:20;display:none;max-width:90vw;text-align:center}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top">
+  <div id="searchBox">
+    <input id="q" type="search" placeholder="주소·장소 검색" autocomplete="off" enterkeyhint="search">
+    <button id="qBtn" aria-label="검색">⌕</button>
+  </div>
+</div>
+<div id="results"></div>
+
+<div id="readout"><div class="sta" id="roSta">STA —</div><div class="sub" id="roSub"></div></div>
+
+<div class="fabs">
+  <button class="fab" id="btnLayers" aria-label="배경지도 전환" title="배경지도">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg>
+  </button>
+  <button class="fab" id="btnFit" aria-label="노선 전체 보기" title="노선 전체">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+  </button>
+  <button class="fab" id="btnGps" aria-label="내 위치" title="내 위치">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>
+  </button>
+</div>
+
+<div id="sheet" class="closed">
+  <div id="grab"><i></i></div>
+  <div id="tabs">
+    <button data-t="route" class="on">노선</button>
+    <button data-t="theme">주제도</button>
+    <button data-t="base">배경</button>
+    <button data-t="set">설정</button>
+  </div>
+  <div id="panes">
+    <div class="pane on" id="p-route">
+      <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
+        <select id="fileCrs" style="flex:1"></select>
+        <button class="btn primary" id="btnAdd">파일 추가</button>
+        <input type="file" id="file" accept=".dxf,.xml,.landxml" multiple hidden>
+      </div>
+      <p class="hint" style="margin:8px 0 0">DXF(폴리선) 또는 Civil 3D LandXML(선형). 파일은 이 휴대폰 안에만 저장됩니다.</p>
+      <div id="fileList"></div>
+    </div>
+    <div class="pane" id="p-theme">
+      <div style="display:flex;gap:8px;margin-top:4px">
+        <input type="text" id="themeFilter" placeholder="레이어 이름 검색">
+        <button class="btn small" id="themeOff">모두 끄기</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin:10px 0 2px" class="hint">
+        투명도 <input type="range" id="themeOpacity" min="20" max="100" value="70" style="flex:1"> <span id="opVal">70%</span>
+      </div>
+      <p class="hint" style="margin:6px 0">지도를 누르면 켜 둔 주제도의 그 지점 속성이 나옵니다.</p>
+      <div id="themeList"></div>
+    </div>
+    <div class="pane" id="p-base">
+      <h4>배경지도</h4>
+      <div class="seg" id="baseSeg">
+        <button data-b="Base" class="on">일반</button>
+        <button data-b="Satellite">위성</button>
+        <button data-b="Hybrid">위성+명칭</button>
+        <button data-b="white">회색</button>
+      </div>
+      <h4>측점 표시</h4>
+      <div class="seg" id="tickSeg">
+        <button data-s="0">끄기</button>
+        <button data-s="20">20m</button>
+        <button data-s="100" class="on">100m</button>
+        <button data-s="500">500m</button>
+      </div>
+    </div>
+    <div class="pane" id="p-set">
+      <h4>브이월드 인증키</h4>
+      <input type="text" id="keyInput" placeholder="비워 두면 기본 설정(config.js)의 키 사용" autocomplete="off">
+      <p class="hint">서비스유형 '웹사이트', 서비스URL에 이 페이지 주소를 넣어 발급한 키를 쓰세요.<br>이 페이지 주소: <b id="origin"></b></p>
+      <div style="display:flex;gap:8px"><button class="btn primary" id="keySave">저장</button></div>
+      <h4>정보</h4>
+      <p class="hint" id="about">현장조사 지도 · 브이월드 배경지도·주제도 + 계획 노선 + 내 위치.<br>결과는 참고용입니다. 인허가 경계는 고시 도면으로 확인하세요.</p>
+    </div>
+  </div>
+</div>
+
+<div id="popup"><button class="close" id="popClose">×</button><div id="popBody"></div></div>
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/ol@10.11.0/dist/ol.js"></script>
+<script src="config.js"></script>
+<script src="layers.js"></script>
+<script src="core.js"></script>
+<script>
+(function () {
+'use strict';
+const C = window.FieldCore, CFG = window.FIELDMAP_CONFIG || {};
+const $ = s => document.querySelector(s);
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('fm.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('fm.' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const key = () => (LS.get('key', '') || CFG.VW_KEY || '').trim();
+const DOMAIN = location.origin;
+
+function toast(msg, ms) {
+  const t = $('#toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', ms || 2600);
+}
+
+// ================= 지도 =================
+const fromLL = ol.proj.fromLonLat;
+const toLL = ol.proj.toLonLat;
+let baseName = LS.get('base', 'Base');
+
+function wmtsUrl(name) {
+  const ext = name === 'Satellite' ? 'jpeg' : 'png';
+  return 'https://api.vworld.kr/req/wmts/1.0.0/' + encodeURIComponent(key()) + '/' + name + '/{z}/{y}/{x}.' + ext;
+}
+const baseLayer = new ol.layer.Tile({ source: new ol.source.XYZ({ maxZoom: 19, crossOrigin: null }), preload: 2 });
+const hybridLayer = new ol.layer.Tile({ source: new ol.source.XYZ({ maxZoom: 19 }), visible: false });
+function setBase(name) {
+  baseName = name; LS.set('base', name);
+  if (!key()) return;
+  if (name === 'Hybrid') {
+    baseLayer.setSource(new ol.source.XYZ({ url: wmtsUrl('Satellite'), maxZoom: 19 }));
+    hybridLayer.setSource(new ol.source.XYZ({ url: wmtsUrl('Hybrid'), maxZoom: 19 }));
+    hybridLayer.setVisible(true);
+  } else {
+    baseLayer.setSource(new ol.source.XYZ({ url: wmtsUrl(name), maxZoom: name === 'white' ? 18 : 19 }));
+    hybridLayer.setVisible(false);
+  }
+  document.querySelectorAll('#baseSeg button').forEach(b => b.classList.toggle('on', b.dataset.b === name));
+}
+
+const themeGroup = new ol.layer.Group({ layers: [] });
+const routeSource = new ol.source.Vector();
+const tickSource = new ol.source.Vector();
+const gpsSource = new ol.source.Vector();
+
+const routeLayer = new ol.layer.Vector({ source: routeSource, style: routeStyle, declutter: false });
+const tickLayer = new ol.layer.Vector({ source: tickSource, style: tickStyle, declutter: true, minZoom: 14 });
+const gpsLayer = new ol.layer.Vector({ source: gpsSource, style: gpsStyle });
+
+const view = new ol.View({ center: fromLL(LS.get('center', CFG.START_CENTER || [127.05, 37.7])), zoom: LS.get('zoom', CFG.START_ZOOM || 12), maxZoom: 19, minZoom: 6, constrainResolution: false });
+const map = new ol.Map({ target: 'map', layers: [baseLayer, hybridLayer, themeGroup, routeLayer, tickLayer, gpsLayer], view,
+  controls: ol.control.defaults.defaults({ zoom: false, rotate: false, attribution: false }).extend([new ol.control.ScaleLine()]) });
+view.on('change', () => { clearTimeout(view.h); view.h = setTimeout(() => { LS.set('center', toLL(view.getCenter())); LS.set('zoom', view.getZoom()); }, 500); });
+
+// ================= 스타일 =================
+function routeStyle(f, res) {
+  const color = f.get('color') || '#e62828';
+  const isAlign = f.get('align');
+  const kind = f.get('kind');
+  if (kind === 'text') {
+    if (res > 2) return null;
+    return new ol.style.Style({ text: new ol.style.Text({ text: f.get('text'), font: '12px sans-serif', fill: new ol.style.Fill({ color }), stroke: new ol.style.Stroke({ color: '#fff', width: 3 }) }) });
+  }
+  if (kind === 'point') return new ol.style.Style({ image: new ol.style.Circle({ radius: 3, fill: new ol.style.Fill({ color }) }) });
+  return [
+    new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(255,255,255,.85)', width: isAlign ? 6 : 4 }) }),
+    new ol.style.Style({ stroke: new ol.style.Stroke({ color, width: isAlign ? 3 : 2 }) })
+  ];
+}
+let tickStep = LS.get('tick', 100);
+function tickStyle(f, res) {
+  const step = f.get('step');
+  if (step < 100 && res > 1.2) return null;
+  if (step === 100 && res > 6 && f.get('sta') % 500 !== 0) return null;
+  const major = f.get('sta') % 1000 === 0;
+  return new ol.style.Style({
+    image: new ol.style.Circle({ radius: major ? 5 : 3.5, fill: new ol.style.Fill({ color: '#fff' }), stroke: new ol.style.Stroke({ color: '#e62828', width: 2 }) }),
+    text: new ol.style.Text({ text: f.get('label'), offsetY: -14, font: (major ? 'bold ' : '') + '12px sans-serif', fill: new ol.style.Fill({ color: '#111827' }), stroke: new ol.style.Stroke({ color: '#fff', width: 3 }) })
+  });
+}
+function gpsStyle(f) {
+  if (f.get('t') === 'acc') return new ol.style.Style({ fill: new ol.style.Fill({ color: 'rgba(37,99,235,.12)' }), stroke: new ol.style.Stroke({ color: 'rgba(37,99,235,.5)', width: 1 }) });
+  const styles = [new ol.style.Style({ image: new ol.style.Circle({ radius: 8, fill: new ol.style.Fill({ color: '#2563eb' }), stroke: new ol.style.Stroke({ color: '#fff', width: 3 }) }) })];
+  const h = f.get('heading');
+  if (h != null && !isNaN(h)) styles.unshift(new ol.style.Style({ image: new ol.style.RegularShape({ points: 3, radius: 9, displacement: [0, 14], rotation: h * Math.PI / 180, fill: new ol.style.Fill({ color: '#2563eb' }) }) }));
+  return styles;
+}
+
+// ================= 노선 파일 (IndexedDB) =================
+const DB = {
+  db: null,
+  open() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('fieldmap', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('files', { keyPath: 'id' });
+      r.onsuccess = () => { this.db = r.result; res(); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  tx(mode) { return this.db.transaction('files', mode).objectStore('files'); },
+  all() { return new Promise(res => { const r = this.tx('readonly').getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }); },
+  put(o) { return new Promise(res => { const r = this.tx('readwrite').put(o); r.onsuccess = () => res(); r.onerror = () => res(); }); },
+  del(id) { return new Promise(res => { const r = this.tx('readwrite').delete(id); r.onsuccess = () => res(); r.onerror = () => res(); }); }
+};
+
+let files = [];          // {id,name,type,epsg,text,visible,hidden:{layer:true}}
+const parsed = {};       // id -> {kind, data}
+let alignments = [];     // [{fileId, name, pts(TM), epsg}]
+
+function parseFile(f) {
+  if (parsed[f.id]) return parsed[f.id];
+  try {
+    const p = f.type === 'dxf' ? { kind: 'dxf', data: C.parseDxf(f.text) } : { kind: 'landxml', data: C.parseLandXml(f.text) };
+    parsed[f.id] = p; return p;
+  } catch (e) { parsed[f.id] = { kind: 'error', error: e.message }; return parsed[f.id]; }
+}
+
+function tmTo3857(epsg, p) { return fromLL(C.tmToLonLat(epsg, p[0], p[1])); }
+
+function rebuildRoutes() {
+  routeSource.clear(); tickSource.clear(); alignments = [];
+  for (const f of files) {
+    if (!f.visible) continue;
+    const p = parseFile(f);
+    if (p.kind === 'dxf') {
+      const feats = [];
+      for (const e of p.data.entities) {
+        if (f.hidden && f.hidden[e.layer]) continue;
+        const lay = p.data.layers[e.layer] || {};
+        const color = C.aciColor(e.color && e.color !== 256 ? e.color : lay.color);
+        const coords = e.pts.map(q => tmTo3857(f.epsg, q));
+        let g;
+        if (e.kind === 'line') { if (e.closed) coords.push(coords[0]); g = new ol.geom.LineString(coords); }
+        else g = new ol.geom.Point(coords[0]);
+        feats.push(new ol.Feature({ geometry: g, color, kind: e.kind, text: e.text, layer: e.layer, file: f.name }));
+      }
+      routeSource.addFeatures(feats);
+    } else if (p.kind === 'landxml') {
+      p.data.forEach((al, idx) => {
+        if (f.hidden && f.hidden['#' + idx]) return;
+        const coords = al.pts.map(q => tmTo3857(f.epsg, q));
+        routeSource.addFeature(new ol.Feature({ geometry: new ol.geom.LineString(coords), color: '#e62828', align: true, kind: 'line', layer: al.name, file: f.name }));
+        alignments.push({ fileId: f.id, name: al.name, pts: al.pts, epsg: f.epsg });
+        addTicks(al, f.epsg);
+      });
+    }
+  }
+  updateReadout();
+}
+
+function addTicks(al, epsg) {
+  if (!tickStep) return;
+  const feats = [];
+  for (const step of tickStep <= 20 ? [20, 100] : [tickStep]) {
+    for (const t of C.stationTicks(al, step)) {
+      if (step === 20 && t.sta % 100 === 0) continue;
+      feats.push(new ol.Feature({ geometry: new ol.geom.Point(tmTo3857(epsg, [t.x, t.y])), sta: Math.round(t.sta), step, label: step < 100 ? '' : C.formatSta(t.sta).replace('.0', '') }));
+    }
+  }
+  tickSource.addFeatures(feats);
+}
+
+function renderFileList() {
+  const el = $('#fileList');
+  if (files.length === 0) { el.innerHTML = '<div class="empty">아직 올린 노선이 없습니다.<br>CAD에서 DXF로, Civil 3D에서 LandXML로 내보내 올려 주세요.</div>'; return; }
+  el.innerHTML = '';
+  for (const f of files) {
+    const p = parseFile(f);
+    const wrap = document.createElement('div');
+    const head = document.createElement('div');
+    head.className = 'row';
+    const info = p.kind === 'error' ? '<span style="color:var(--red)">' + esc(p.error) + '</span>'
+      : p.kind === 'dxf' ? 'DXF · 레이어 ' + Object.keys(p.data.layers).filter(l => p.data.entities.some(e => e.layer === l)).length + '개 · ' + C.CRS[f.epsg].name
+      : 'LandXML · 선형 ' + p.data.length + '개 · ' + C.CRS[f.epsg].name;
+    head.innerHTML = '<input type="checkbox" ' + (f.visible ? 'checked' : '') + '><div class="name"><b>' + esc(f.name) + '</b><small>' + info + '</small></div><button class="btn small" data-a="zoom">보기</button><button class="btn small danger" data-a="del">삭제</button>';
+    head.querySelector('input').onchange = ev => { f.visible = ev.target.checked; DB.put(f); rebuildRoutes(); };
+    head.querySelector('[data-a=zoom]').onclick = () => fitFile(f);
+    head.querySelector('[data-a=del]').onclick = async () => { if (!confirm(f.name + ' 파일을 지울까요?')) return; await DB.del(f.id); files = files.filter(x => x !== f); delete parsed[f.id]; renderFileList(); rebuildRoutes(); };
+    wrap.appendChild(head);
+    // 레이어 / 선형 목록
+    const subs = p.kind === 'dxf' ? Object.keys(p.data.layers).filter(l => p.data.entities.some(e => e.layer === l)).map(l => ({ k: l, name: l, color: C.aciColor(p.data.layers[l].color), n: p.data.entities.filter(e => e.layer === l).length + '개' }))
+      : p.kind === 'landxml' ? p.data.map((a, i) => ({ k: '#' + i, name: a.name, color: '#e62828', n: 'STA ' + C.formatSta(a.staStart).replace('.0', '') + ' ~ ' + C.formatSta(a.staStart + a.length).replace('.0', '') })) : [];
+    for (const s of subs) {
+      const r = document.createElement('div');
+      r.className = 'row'; r.style.paddingLeft = '28px';
+      r.innerHTML = '<input type="checkbox" ' + (!(f.hidden && f.hidden[s.k]) ? 'checked' : '') + '><span class="sw" style="background:' + s.color + '"></span><div class="name">' + esc(s.name) + '<small>' + esc(s.n) + '</small></div>';
+      r.querySelector('input').onchange = ev => { f.hidden = f.hidden || {}; f.hidden[s.k] = !ev.target.checked; DB.put(f); rebuildRoutes(); };
+      wrap.appendChild(r);
+    }
+    el.appendChild(wrap);
+  }
+}
+
+function fitFile(f) {
+  const ext = ol.extent.createEmpty();
+  routeSource.getFeatures().forEach(ft => { if (ft.get('file') === f.name) ol.extent.extend(ext, ft.getGeometry().getExtent()); });
+  if (!ol.extent.isEmpty(ext)) { view.fit(ext, { padding: [80, 40, 200, 40], maxZoom: 18, duration: 400 }); closeSheet(); }
+  else toast('표시할 도형이 없습니다. 좌표계를 확인하세요.');
+}
+
+async function addFiles(list) {
+  const epsg = parseInt($('#fileCrs').value, 10);
+  for (const file of list) {
+    const text = await file.text();
+    const lower = file.name.toLowerCase();
+    const type = lower.endsWith('.dxf') ? 'dxf' : 'landxml';
+    const f = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), name: file.name, type, epsg, text, visible: true, hidden: {} };
+    const p = parseFile(f);
+    if (p.kind === 'error') { toast(file.name + ': ' + p.error, 4000); delete parsed[f.id]; continue; }
+    // 좌표가 한국 범위 밖이면 경고 (좌표계나 단위가 틀렸을 때)
+    const sample = p.kind === 'dxf' ? (p.data.entities[0] || {}).pts : p.data[0].pts;
+    if (sample && sample.length) {
+      const ll = C.tmToLonLat(epsg, sample[0][0], sample[0][1]);
+      if (!(ll[0] > 123 && ll[0] < 133 && ll[1] > 32 && ll[1] < 44))
+        toast(file.name + ': 좌표가 ' + C.CRS[epsg].name + ' 기준으로 우리나라 밖입니다. 좌표계를 확인하세요.', 5000);
+    }
+    files.push(f); await DB.put(f);
+  }
+  renderFileList(); rebuildRoutes();
+  const last = files[files.length - 1]; if (last) fitFile(last);
+}
+
+// ================= 주제도 =================
+let themeOn = LS.get('themes', []);
+let themeOpacity = LS.get('opacity', 70) / 100;
+const layerInfo = {};
+(window.VW_LAYERS || []).forEach(g => g.l.forEach(l => layerInfo[l[0]] = { code: l[0], name: l[1], rec: l[2], geom: l[3], label: l[4], group: g.g }));
+
+function rebuildThemes() {
+  const arr = themeGroup.getLayers();
+  arr.clear();
+  if (!key()) return;
+  for (const code of themeOn) {
+    arr.push(new ol.layer.Tile({ opacity: themeOpacity, source: new ol.source.TileWMS({
+      url: 'https://api.vworld.kr/req/wms',
+      params: { LAYERS: code, STYLES: code, FORMAT: 'image/png', TRANSPARENT: true, VERSION: '1.3.0', key: key(), domain: DOMAIN },
+      projection: 'EPSG:3857', transition: 0 }) }));
+  }
+}
+
+function renderThemeList() {
+  const el = $('#themeList'); el.innerHTML = '';
+  const filter = ($('#themeFilter').value || '').trim();
+  const open = LS.get('openGroups', null) || (window.VW_LAYERS || []).filter(g => g.l.some(l => l[2])).map(g => g.g);
+  for (const g of window.VW_LAYERS || []) {
+    const items = g.l.filter(l => !filter || l[1].includes(filter) || l[0].includes(filter.toLowerCase()));
+    if (items.length === 0) continue;
+    const isOpen = filter || open.includes(g.g);
+    const on = items.filter(l => themeOn.includes(l[0])).length;
+    const head = document.createElement('div');
+    head.className = 'grp' + (isOpen ? ' open' : '');
+    head.innerHTML = '<span class="chev">›</span>' + esc(g.g) + '<span class="cnt">' + (on ? '켜짐 ' + on + ' · ' : '') + items.length + '종</span>';
+    head.onclick = () => { const o = LS.get('openGroups', null) || open.slice(); const i = o.indexOf(g.g); if (i >= 0) o.splice(i, 1); else o.push(g.g); LS.set('openGroups', o); renderThemeList(); };
+    el.appendChild(head);
+    if (!isOpen) continue;
+    for (const l of items) {
+      const r = document.createElement('label'); r.className = 'row';
+      r.innerHTML = '<input type="checkbox" ' + (themeOn.includes(l[0]) ? 'checked' : '') + '><div class="name">' + esc(l[1]) + '<small>' + l[0].toUpperCase() + '</small></div>' + (l[2] ? '<span class="pill">추천</span>' : '');
+      r.querySelector('input').onchange = ev => {
+        if (ev.target.checked) { if (!themeOn.includes(l[0])) themeOn.push(l[0]); } else themeOn = themeOn.filter(c => c !== l[0]);
+        LS.set('themes', themeOn); rebuildThemes(); renderThemeList();
+        if (!key()) toast('설정 탭에서 브이월드 인증키를 먼저 넣어 주세요.');
+      };
+      el.appendChild(r);
+    }
+  }
+}
+
+// ================= JSONP (브이월드 data·search API) =================
+let jsonpSeq = 0;
+function jsonp(url, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const cb = '__fm_cb' + (++jsonpSeq);
+    const s = document.createElement('script');
+    const done = () => { delete window[cb]; s.remove(); clearTimeout(t); };
+    const t = setTimeout(() => { done(); reject(new Error('응답 시간 초과')); }, timeoutMs || 10000);
+    window[cb] = data => { done(); resolve(data); };
+    s.onerror = () => { done(); reject(new Error('접속 실패')); };
+    s.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb;
+    document.head.appendChild(s);
+  });
+}
+
+async function queryPoint(lon, lat) {
+  const results = [];
+  for (const code of themeOn.slice(0, 12)) {
+    const url = 'https://api.vworld.kr/req/data?service=data&version=2.0&request=GetFeature&format=json&errorformat=json&size=5&page=1'
+      + '&data=' + code.toUpperCase() + '&geomFilter=' + encodeURIComponent('POINT(' + lon.toFixed(7) + ' ' + lat.toFixed(7) + ')')
+      + '&geometry=false&attribute=true&crs=EPSG:4326&key=' + encodeURIComponent(key()) + '&domain=' + encodeURIComponent(DOMAIN);
+    try {
+      const r = await jsonp(url);
+      const st = r && r.response && r.response.status;
+      if (st === 'OK') {
+        const feats = (r.response.result && r.response.result.featureCollection && r.response.result.featureCollection.features) || [];
+        results.push({ code, feats: feats.map(f => f.properties || {}) });
+      } else if (st === 'ERROR') results.push({ code, error: (r.response.error && r.response.error.text) || '오류' });
+    } catch (e) { results.push({ code, error: e.message }); }
+  }
+  return results;
+}
+
+// ================= 지도 누르기 =================
+map.on('singleclick', async ev => {
+  const ll = toLL(ev.coordinate);
+  const body = $('#popBody');
+  let html = '<h5>누른 지점</h5><div class="kv">' + ll[1].toFixed(6) + ', ' + ll[0].toFixed(6) + '</div>';
+  const so = nearestStation(ll);
+  if (so) html += '<div class="kv">' + esc(so.name) + ' · <b style="color:var(--text)">STA ' + C.formatSta(so.r.sta) + '</b> · ' + sideText(so.r.offset) + (so.r.inRange ? '' : ' (구간 밖)') + '</div>';
+  const tm = C.lonLatToTm(parseInt($('#fileCrs').value, 10), ll[0], ll[1]);
+  html += '<div class="kv">' + C.CRS[$('#fileCrs').value].name + ' X ' + tm[0].toFixed(2) + ' · Y ' + tm[1].toFixed(2) + '</div>';
+  if (themeOn.length && key()) html += '<div class="item" id="qwait"><span class="kv">주제도 속성 확인 중…</span></div>';
+  body.innerHTML = html; $('#popup').style.display = 'block';
+  if (!themeOn.length || !key()) return;
+  const res = await queryPoint(ll[0], ll[1]);
+  const w = $('#qwait'); if (!w) return;
+  let out = '';
+  for (const r of res) {
+    const info = layerInfo[r.code] || { name: r.code };
+    if (r.error) { out += '<div class="item"><b>' + esc(info.name) + '</b><div class="kv" style="color:var(--red)">' + esc(r.error) + '</div></div>'; continue; }
+    if (!r.feats.length) continue;
+    for (const p of r.feats.slice(0, 3)) {
+      const lab = info.label && p[info.label] ? p[info.label] : '';
+      const kv = Object.keys(p).filter(k => p[k] !== null && p[k] !== '' && k !== info.label).slice(0, 6).map(k => esc(k) + ': ' + esc(String(p[k]))).join(' · ');
+      out += '<div class="item"><b>' + esc(info.name) + (lab ? ' — ' + esc(lab) : '') + '</b><div class="kv">' + kv + '</div></div>';
+    }
+  }
+  w.outerHTML = out || '<div class="item"><span class="kv">켜 둔 주제도에 이 지점의 자료가 없습니다.</span></div>';
+});
+$('#popClose').onclick = () => $('#popup').style.display = 'none';
+
+function sideText(off) { return (off >= 0 ? '좌측 ' : '우측 ') + Math.abs(off).toFixed(1) + 'm'; }
+
+function nearestStation(ll) {
+  let best = null;
+  for (const a of alignments) {
+    const p = C.lonLatToTm(a.epsg, ll[0], ll[1]);
+    const r = C.stationOffset(a, p);
+    if (r && (!best || r.dist < best.r.dist)) best = { name: a.name, r };
+  }
+  return best;
+}
+
+// ================= 내 위치 =================
+let watchId = null, follow = false, lastPos = null;
+const posFeat = new ol.Feature(), accFeat = new ol.Feature({ t: 'acc' });
+gpsSource.addFeatures([accFeat, posFeat]);
+
+function startGps() {
+  if (!('geolocation' in navigator)) { toast('이 브라우저는 위치를 지원하지 않습니다.'); return; }
+  if (!window.isSecureContext) { toast('위치는 https 주소에서만 쓸 수 있습니다.'); return; }
+  watchId = navigator.geolocation.watchPosition(onPos, err => {
+    toast(err.code === 1 ? '위치 권한이 꺼져 있습니다. 브라우저 설정에서 위치를 허용해 주세요.' : '위치를 받지 못했습니다: ' + err.message, 4000);
+    stopGps();
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  follow = true; $('#btnGps').classList.add('on');
+  toast('내 위치를 찾는 중…');
+}
+function stopGps() {
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = null; follow = false; lastPos = null;
+  posFeat.setGeometry(null); accFeat.setGeometry(null);
+  $('#btnGps').classList.remove('on'); updateReadout();
+}
+function onPos(pos) {
+  const c = pos.coords; lastPos = c;
+  const xy = fromLL([c.longitude, c.latitude]);
+  posFeat.setGeometry(new ol.geom.Point(xy)); posFeat.set('heading', c.heading);
+  accFeat.setGeometry(ol.geom.Polygon.circular([c.longitude, c.latitude], Math.min(c.accuracy, 2000), 48).transform('EPSG:4326', 'EPSG:3857'));
+  if (follow) view.animate({ center: xy, zoom: Math.max(view.getZoom(), 16), duration: 300 });
+  updateReadout();
+}
+function updateReadout() {
+  const ro = $('#readout');
+  if (!lastPos || alignments.length === 0) { ro.style.display = 'none'; return; }
+  const so = nearestStation([lastPos.longitude, lastPos.latitude]);
+  if (!so) { ro.style.display = 'none'; return; }
+  $('#roSta').textContent = 'STA ' + C.formatSta(so.r.sta);
+  $('#roSub').textContent = so.name + ' · ' + sideText(so.r.offset) + (so.r.inRange ? '' : ' · 구간 밖') + ' · 정확도 ±' + Math.round(lastPos.accuracy) + 'm';
+  ro.style.display = 'block';
+}
+$('#btnGps').onclick = () => {
+  if (watchId === null) startGps();
+  else if (!follow) { follow = true; $('#btnGps').classList.add('on'); if (lastPos) view.animate({ center: fromLL([lastPos.longitude, lastPos.latitude]), duration: 300 }); }
+  else stopGps();
+};
+map.on('pointerdrag', () => { if (follow) { follow = false; $('#btnGps').classList.remove('on'); } });
+
+$('#btnFit').onclick = () => {
+  const ext = routeSource.getExtent();
+  if (routeSource.getFeatures().length && !ol.extent.isEmpty(ext)) view.fit(ext, { padding: [80, 40, 200, 40], maxZoom: 18, duration: 400 });
+  else toast('올린 노선이 없습니다.');
+};
+$('#btnLayers').onclick = () => {
+  const order = ['Base', 'Satellite', 'Hybrid', 'white'];
+  setBase(order[(order.indexOf(baseName) + 1) % order.length]);
+  toast({ Base: '일반 지도', Satellite: '위성 영상', Hybrid: '위성 + 명칭', white: '회색 지도' }[baseName], 1200);
+};
+
+// ================= 장소 검색 =================
+async function search() {
+  const q = $('#q').value.trim(); const box = $('#results');
+  if (!q) { box.style.display = 'none'; return; }
+  if (!key()) { toast('설정 탭에서 브이월드 인증키를 먼저 넣어 주세요.'); return; }
+  box.innerHTML = '<div class="hint">검색 중…</div>'; box.style.display = 'block';
+  const items = [];
+  for (const type of ['place', 'address']) {
+    const url = 'https://api.vworld.kr/req/search?service=search&request=search&version=2.0&crs=EPSG:4326&size=8&page=1&format=json&errorformat=json'
+      + '&type=' + type + (type === 'address' ? '&category=road' : '') + '&query=' + encodeURIComponent(q) + '&key=' + encodeURIComponent(key()) + '&domain=' + encodeURIComponent(DOMAIN);
+    try {
+      const r = await jsonp(url);
+      const list = (r.response && r.response.result && r.response.result.items) || [];
+      list.forEach(it => items.push({ title: it.title || (it.address && (it.address.road || it.address.parcel)) || q, sub: it.address ? (it.address.road || it.address.parcel || '') : (it.category || ''), x: parseFloat(it.point.x), y: parseFloat(it.point.y) }));
+    } catch (e) { }
+  }
+  if (!items.length) { box.innerHTML = '<div class="hint">검색 결과가 없습니다.</div>'; return; }
+  box.innerHTML = '';
+  items.slice(0, 12).forEach(it => {
+    const d = document.createElement('div'); d.innerHTML = esc(it.title) + '<small>' + esc(it.sub) + '</small>';
+    d.onclick = () => { box.style.display = 'none'; $('#q').blur(); follow = false; $('#btnGps').classList.remove('on'); view.animate({ center: fromLL([it.x, it.y]), zoom: 17, duration: 400 }); };
+    box.appendChild(d);
+  });
+}
+$('#qBtn').onclick = search;
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+map.on('movestart', () => $('#results').style.display = 'none');
+
+// ================= 아래 시트 =================
+function openSheet() { $('#sheet').classList.remove('closed'); }
+function closeSheet() { $('#sheet').classList.add('closed'); }
+$('#grab').onclick = () => $('#sheet').classList.toggle('closed');
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t));
+  openSheet();
+});
+(function swipe() {
+  let y0 = null; const s = $('#sheet');
+  $('#grab').addEventListener('touchstart', e => y0 = e.touches[0].clientY, { passive: true });
+  $('#grab').addEventListener('touchend', e => { if (y0 === null) return; const dy = e.changedTouches[0].clientY - y0; if (dy > 30) closeSheet(); else if (dy < -30) openSheet(); y0 = null; });
+})();
+
+$('#btnAdd').onclick = () => $('#file').click();
+$('#file').onchange = e => { addFiles(Array.from(e.target.files)); e.target.value = ''; };
+$('#themeFilter').oninput = renderThemeList;
+$('#themeOff').onclick = () => { themeOn = []; LS.set('themes', themeOn); rebuildThemes(); renderThemeList(); };
+$('#themeOpacity').value = Math.round(themeOpacity * 100); $('#opVal').textContent = Math.round(themeOpacity * 100) + '%';
+$('#themeOpacity').oninput = e => { themeOpacity = e.target.value / 100; $('#opVal').textContent = e.target.value + '%'; LS.set('opacity', +e.target.value); themeGroup.getLayers().forEach(l => l.setOpacity(themeOpacity)); };
+document.querySelectorAll('#baseSeg button').forEach(b => b.onclick = () => setBase(b.dataset.b));
+document.querySelectorAll('#tickSeg button').forEach(b => {
+  b.classList.toggle('on', +b.dataset.s === tickStep);
+  b.onclick = () => { tickStep = +b.dataset.s; LS.set('tick', tickStep); document.querySelectorAll('#tickSeg button').forEach(x => x.classList.toggle('on', x === b)); rebuildRoutes(); };
+});
+$('#origin').textContent = DOMAIN;
+$('#keyInput').value = LS.get('key', '');
+$('#keySave').onclick = () => { LS.set('key', $('#keyInput').value.trim()); setBase(baseName); rebuildThemes(); toast(key() ? '인증키를 저장했습니다.' : '인증키가 비어 있습니다.'); };
+
+const crsSel = $('#fileCrs');
+Object.keys(C.CRS).forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = '좌표계: ' + C.CRS[k].name + ' (EPSG:' + k + ')'; crsSel.appendChild(o); });
+crsSel.value = LS.get('epsg', CFG.DEFAULT_EPSG || 5186);
+crsSel.onchange = () => LS.set('epsg', +crsSel.value);
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// ================= 시작 =================
+(async function start() {
+  setBase(baseName);
+  rebuildThemes(); renderThemeList();
+  try { await DB.open(); files = await DB.all(); } catch (e) { toast('이 브라우저는 파일 저장을 지원하지 않아 새로고침하면 노선이 지워집니다.'); }
+  renderFileList(); rebuildRoutes();
+  if (!key()) { toast('설정 탭에서 브이월드 인증키를 넣으면 지도가 나옵니다.', 4000); document.querySelector('#tabs [data-t=set]').click(); }
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+window.__fm = { map, routeSource, files: () => files, rebuildRoutes, onPos, addFiles };
+})();
+</script>
+</body>
+</html>
