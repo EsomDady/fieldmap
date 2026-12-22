@@ -124,6 +124,7 @@
       <div id="projBar" style="display:none;gap:8px;align-items:center;margin:4px 0 10px">
         <select id="projSel" style="flex:1;font-weight:700"></select>
         <button class="btn small" id="projNew">새 프로젝트</button>
+        <button class="btn small danger" id="projDel">삭제</button>
       </div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
         <select id="fileCrs" style="flex:1"></select>
@@ -508,7 +509,14 @@ function makeSupabaseStore(url, key) {
     async get(k) { const r = await fetch(url + '/storage/v1/object/public/' + bucket + '/' + k, { cache: 'no-store' }); if (!r.ok) throw new Error('받기 실패'); return r.text(); },
     async put(p, name, text, epsg, exp) { const k = folder(p) + '/' + Date.now() + '_' + b64u(name) + '_' + epsg + (exp ? '_' + exp : '') + '.' + (/\.dxf$/i.test(name) ? 'dxf' : 'xml'); await putObj(k, text); return k; },
     async del(k) { const r = await fetch(url + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: H({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefixes: [k] }) }); if (!r.ok) throw new Error('지우기 실패 (' + r.status + ')'); },
-    async mkproj(p) { await putObj(folder(p) + '/.keep', 'project'); }
+    async mkproj(p) { await putObj(folder(p) + '/.keep', 'project'); },
+    async delproj(p) {
+      const fd = folder(p);
+      const keys = (await list(fd)).filter(o => o.id).map(o => fd + '/' + o.name);
+      if (!keys.length) return;
+      const r = await fetch(url + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: H({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefixes: keys }) });
+      if (!r.ok) throw new Error('프로젝트 삭제 실패 (' + r.status + ')');
+    }
   };
 }
 
@@ -570,6 +578,21 @@ async function syncOnce(quiet) {
 }
 
 $('#projSel').onchange = e => setProject(e.target.value);
+$('#projDel').onclick = async () => {
+  if (!curProject) { toast('지울 프로젝트를 먼저 고르세요.'); return; }
+  if (!store.delproj) { toast('이 저장공간에서는 프로젝트 삭제를 지원하지 않습니다.'); return; }
+  const n = curProject, cnt = files.filter(f => f.shared && f.project === n).length;
+  const typed = prompt('[' + n + '] 프로젝트와 노선 ' + cnt + '개를 모든 사람에게서 지웁니다. 되살릴 수 없습니다.\n지우려면 프로젝트 이름을 똑같이 입력하세요.');
+  if (typed === null) return;
+  if (typed.trim() !== n) { toast('이름이 달라서 지우지 않았습니다.'); return; }
+  try { await store.delproj(n); } catch (e) { toast(e.message, 4000); return; }
+  for (const f of files.filter(f => f.shared && f.project === n)) { await DB.del(f.id); delete parsed[f.id]; }
+  files = files.filter(f => !(f.shared && f.project === n));
+  projects = projects.filter(x => x !== n); LS.set('projects', projects);
+  curProject = ''; LS.set('project', '');
+  renderProjectBar(); renderFileList(); rebuildRoutes();
+  toast('[' + n + '] 프로젝트를 지웠습니다.');
+};
 $('#projNew').onclick = async () => {
   const n = (prompt('새 프로젝트 이름 (예: 민락~고산 연결도로)') || '').trim();
   if (!n) return;
