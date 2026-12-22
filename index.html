@@ -63,7 +63,7 @@
   .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
   .btn.small{padding:5px 10px;font-size:12px;white-space:nowrap;flex:none}
   .btn.danger{color:var(--red)}
-  .pill{font-size:11px;padding:2px 7px;border-radius:9px;background:var(--accent-soft);color:var(--accent);flex:none}
+  .pill{font-size:11px;padding:2px 7px;border-radius:9px;background:var(--accent-soft);color:var(--accent);flex:none;white-space:nowrap}
   input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:none}
   select,input[type=text]{font-size:14px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;width:100%}
   .seg{display:flex;background:#f1f5f9;border-radius:10px;padding:3px}
@@ -121,12 +121,21 @@
   </div>
   <div id="panes">
     <div class="pane on" id="p-route">
+      <div id="projBar" style="display:none;gap:8px;align-items:center;margin:4px 0 10px">
+        <select id="projSel" style="flex:1;font-weight:700"></select>
+        <button class="btn small" id="projNew">새 프로젝트</button>
+      </div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
         <select id="fileCrs" style="flex:1"></select>
         <button class="btn primary" id="btnAdd">파일 추가</button>
         <input type="file" id="file" accept=".dxf,.xml,.landxml" multiple hidden>
       </div>
-      <p class="hint" style="margin:8px 0 0">DXF(폴리선) 또는 Civil 3D LandXML(선형). 파일은 이 휴대폰 안에만 저장됩니다.</p>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+        <span class="hint" style="flex:none">보관 기간</span>
+        <input type="number" id="keepDays" min="1" max="365" step="1" inputmode="numeric" style="flex:1;font-size:14px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;width:100%">
+        <span class="hint" style="flex:none">일</span>
+      </div>
+      <p class="hint" style="margin:8px 0 0" id="routeHint"></p>
       <div id="fileList"></div>
     </div>
     <div class="pane" id="p-theme">
@@ -161,6 +170,11 @@
       <input type="text" id="keyInput" placeholder="비워 두면 기본 설정(config.js)의 키 사용" autocomplete="off">
       <p class="hint">서비스유형 '웹사이트', 서비스URL에 이 페이지 주소를 넣어 발급한 키를 쓰세요.<br>이 페이지 주소: <b id="origin"></b></p>
       <div style="display:flex;gap:8px"><button class="btn primary" id="keySave">저장</button></div>
+      <div id="teamBox" style="display:none">
+        <h4>팀 코드 (회사 NAS)</h4>
+        <input type="text" id="teamInput" placeholder="전산 담당자에게 받은 팀 코드" autocomplete="off">
+        <div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" id="teamSave">저장</button></div>
+      </div>
       <h4>정보</h4>
       <p class="hint" id="about">현장조사 지도 · 브이월드 배경지도·주제도 + 계획 노선 + 내 위치.<br>결과는 참고용입니다. 인허가 경계는 고시 도면으로 확인하세요.</p>
     </div>
@@ -297,7 +311,7 @@ function tmTo3857(epsg, p) { return fromLL(C.tmToLonLat(epsg, p[0], p[1])); }
 
 function rebuildRoutes() {
   routeSource.clear(); tickSource.clear(); alignments = [];
-  for (const f of files) {
+  for (const f of curFiles()) {
     if (!f.visible) continue;
     const p = parseFile(f);
     if (p.kind === 'dxf') {
@@ -340,20 +354,28 @@ function addTicks(al, epsg) {
 
 function renderFileList() {
   const el = $('#fileList');
-  if (files.length === 0) { el.innerHTML = '<div class="empty">아직 올린 노선이 없습니다.<br>CAD에서 DXF로, Civil 3D에서 LandXML로 내보내 올려 주세요.</div>'; return; }
+  if (curFiles().length === 0) { el.innerHTML = '<div class="empty">아직 올린 노선이 없습니다.<br>CAD에서 DXF로, Civil 3D에서 LandXML로 내보내 올려 주세요.</div>'; return; }
   el.innerHTML = '';
-  for (const f of files) {
+  for (const f of curFiles()) {
     const p = parseFile(f);
     const wrap = document.createElement('div');
     const head = document.createElement('div');
     head.className = 'row';
-    const info = p.kind === 'error' ? '<span style="color:var(--red)">' + esc(p.error) + '</span>'
-      : p.kind === 'dxf' ? 'DXF · 레이어 ' + Object.keys(p.data.layers).filter(l => p.data.entities.some(e => e.layer === l)).length + '개 · ' + C.CRS[f.epsg].name
-      : 'LandXML · 선형 ' + p.data.length + '개 · ' + C.CRS[f.epsg].name;
-    head.innerHTML = '<input type="checkbox" ' + (f.visible ? 'checked' : '') + '><div class="name"><b>' + esc(f.name) + '</b><small>' + info + '</small></div><button class="btn small" data-a="zoom">보기</button><button class="btn small danger" data-a="del">삭제</button>';
+    const info0 = p.kind === 'error' ? '<span style="color:var(--red)">' + esc(p.error) + '</span>'
+      : p.kind === 'dxf' ? 'DXF · 레이어 ' + Object.keys(p.data.layers).filter(l => p.data.entities.some(e => e.layer === l)).length + '개'
+      : 'LandXML · 선형 ' + p.data.length + '개';
+    const info = info0 + '</small><small style="white-space:normal">보관 ' + expText(f.exp || '');
+    const crsOpts = Object.keys(C.CRS).map(k => '<option value="' + k + '"' + (+k === f.epsg ? ' selected' : '') + '>' + C.CRS[k].name + '</option>').join('');
+    head.innerHTML = '<input type="checkbox" ' + (f.visible ? 'checked' : '') + '><div class="name"><b>' + esc(f.name) + '</b>' + (f.shared ? ' <span class="pill">공유</span>' : '') + '<small>' + info + '</small></div>'
+      + '<select class="crs" style="width:auto;padding:5px 4px;font-size:12px">' + crsOpts + '</select>'
+      + '<button class="btn small" data-a="zoom">보기</button><button class="btn small danger" data-a="del">삭제</button>';
     head.querySelector('input').onchange = ev => { f.visible = ev.target.checked; DB.put(f); rebuildRoutes(); };
+    head.querySelector('.crs').onchange = ev => { f.epsg = +ev.target.value; DB.put(f); renderFileList(); rebuildRoutes(); fitFile(f); };
     head.querySelector('[data-a=zoom]').onclick = () => fitFile(f);
-    head.querySelector('[data-a=del]').onclick = async () => { if (!confirm(f.name + ' 파일을 지울까요?')) return; await DB.del(f.id); files = files.filter(x => x !== f); delete parsed[f.id]; renderFileList(); rebuildRoutes(); };
+    const del = head.querySelector('[data-a=del]');
+    if (del) del.onclick = async () => { if (!confirm(f.shared ? f.name + ' 파일을 모든 사람에게서 지울까요?' : f.name + ' 파일을 지울까요?')) return;
+      if (f.shared) { try { await store.del(f.objKey); } catch (e) { toast(e.message, 4000); return; } }
+      await DB.del(f.id); files = files.filter(x => x !== f); delete parsed[f.id]; renderFileList(); rebuildRoutes(); };
     wrap.appendChild(head);
     // 레이어 / 선형 목록
     const subs = p.kind === 'dxf' ? Object.keys(p.data.layers).filter(l => p.data.entities.some(e => e.layer === l)).map(l => ({ k: l, name: l, color: C.aciColor(p.data.layers[l].color), n: p.data.entities.filter(e => e.layer === l).length + '개' }))
@@ -378,11 +400,13 @@ function fitFile(f) {
 
 async function addFiles(list) {
   const epsg = parseInt($('#fileCrs').value, 10);
+  if (shareOn() && !curProject) { toast('프로젝트를 먼저 고르거나 [새 프로젝트]로 만드세요.', 3500); return; }
   for (const file of list) {
     const text = await file.text();
     const lower = file.name.toLowerCase();
     const type = lower.endsWith('.dxf') ? 'dxf' : 'landxml';
-    const f = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), name: file.name, type, epsg, text, visible: true, hidden: {} };
+    const exp = expFromDays(keepDays());
+    const f = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), name: file.name, type, epsg, text, visible: true, hidden: {}, exp };
     const p = parseFile(f);
     if (p.kind === 'error') { toast(file.name + ': ' + p.error, 4000); delete parsed[f.id]; continue; }
     // 좌표가 한국 범위 밖이면 경고 (좌표계나 단위가 틀렸을 때)
@@ -392,11 +416,168 @@ async function addFiles(list) {
       if (!(ll[0] > 123 && ll[0] < 133 && ll[1] > 32 && ll[1] < 44))
         toast(file.name + ': 좌표가 ' + C.CRS[epsg].name + ' 기준으로 우리나라 밖입니다. 좌표계를 확인하세요.', 5000);
     }
-    files.push(f); await DB.put(f);
+    if (shareOn()) {
+      try { toast(file.name + ' 올리는 중…'); const k = await store.put(curProject, file.name, text, epsg, exp); f.id = 'sv:' + k; f.objKey = k; f.shared = true; f.project = curProject; f.at = Date.now(); }
+      catch (e) { toast(e.message + ' — 이 기기에만 저장합니다.', 5000); }
+    }
+    files = files.filter(x => x.id !== f.id); files.unshift(f); await DB.put(f);
   }
   renderFileList(); rebuildRoutes();
-  const last = files[files.length - 1]; if (last) fitFile(last);
+  if (shareOn()) setTimeout(() => syncShared(true), 1500);
+  const first = curFiles()[0]; if (first && list.length) fitFile(first);
 }
+
+
+// ================= 보관 기간 =================
+// exp: 'YYYYMMDD' (그날 밤 23:59까지 보관) 또는 '' (무기한)
+function expFromDays(days) {
+  if (!days) return '';
+  const d = new Date(); d.setDate(d.getDate() + days);
+  return '' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+}
+function keepDays() { const d = Math.round(+$('#keepDays').value); return d >= 1 ? Math.min(d, 365) : 7; }
+function expEnd(exp) { if (!exp) return Infinity; return new Date(+exp.slice(0, 4), +exp.slice(4, 6) - 1, +exp.slice(6, 8), 23, 59, 59).getTime(); }
+const isExpired = exp => expEnd(exp) < Date.now();
+function expText(exp) {
+  if (!exp) return '기간 없음';
+  const left = Math.ceil((expEnd(exp) - Date.now()) / 86400000);
+  const t = 'D-' + Math.max(0, left - 1) + ' · ' + exp.slice(2, 4) + '.' + exp.slice(4, 6) + '.' + exp.slice(6, 8) + '까지';
+  return left <= 7 ? '<span style="color:var(--orange)">' + t + '</span>' : t;
+}
+
+// ================= 공유 노선 저장소 =================
+// NAS(api.php) 또는 Supabase. 둘 다 같은 모양: projects / list / get / put / del / mkproj
+let curProject = LS.get('project', '');
+function curFiles() { return files.filter(f => !f.shared || f.project === curProject); }
+const teamCode = () => LS.get('team', '') || CFG.TEAM_CODE || '';
+function guessEpsg(name) {
+  if (/서부/.test(name)) return 5185; if (/동부/.test(name)) return 5187; if (/동해/.test(name)) return 5188;
+  return CFG.DEFAULT_EPSG || 5186;
+}
+function b64u(str) { const b = new TextEncoder().encode(str); let s = ''; b.forEach(c => s += String.fromCharCode(c)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function unb64u(t) { t = t.replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; const s = atob(t); return new TextDecoder().decode(Uint8Array.from(s, c => c.charCodeAt(0))); }
+
+function makeNasStore(api) {
+  const u = (a, q) => api + (api.includes('?') ? '&' : '?') + 'a=' + a + Object.keys(q || {}).map(k => '&' + k + '=' + encodeURIComponent(q[k])).join('');
+  const H = () => ({ 'X-Team-Code': encodeURIComponent(teamCode()) });
+  async function call(a, q, opt) {
+    const r = await fetch(u(a, q), Object.assign({ cache: 'no-store', headers: H() }, opt || {}));
+    if (r.status === 401) throw Object.assign(new Error('팀 코드가 맞지 않습니다. 설정 탭에서 팀 코드를 넣어 주세요.'), { auth: true });
+    if (!r.ok) { let m = r.status; try { m = (await r.json()).error || m; } catch (e) { } throw new Error('NAS: ' + m); }
+    return r;
+  }
+  return {
+    kind: 'NAS',
+    async projects() { return (await (await call('projects')).json()).projects; },
+    async list(p) { return (await (await call('list', { p })).json()).files.map(f => ({ key: p + '/' + f.name, name: f.name, ver: f.mtime + ':' + f.size, epsg: f.epsg || guessEpsg(f.name), at: f.mtime * 1000, exp: f.exp || '' })); },
+    async get(key) { const i = key.indexOf('/'); return (await call('file', { p: key.slice(0, i), f: key.slice(i + 1) })).text(); },
+    async put(p, name, text, epsg, exp) {
+      await call('upload', { p, f: name, epsg, exp: exp || '', by: LS.get('me', '') }, { method: 'POST', headers: Object.assign(H(), { 'Content-Type': 'text/plain;charset=UTF-8' }), body: text });
+      return p + '/' + name;
+    },
+    async del(key) { const i = key.indexOf('/'); await call('delete', { p: key.slice(0, i), f: key.slice(i + 1) }, { method: 'POST' }); },
+    async mkproj(p) { await call('mkproj', { p }, { method: 'POST' }); }
+  };
+}
+
+function makeSupabaseStore(url, key) {
+  url = url.replace(/\/$/, ''); const bucket = 'routes';
+  // 새 방식 키(sb_publishable_…)는 apikey 머리말만, 옛 방식(eyJ…)은 Authorization도 함께
+  const H = x => Object.assign(/^sb_/.test(key) ? { apikey: key } : { apikey: key, Authorization: 'Bearer ' + key }, x || {});
+  const folder = n => 'p_' + b64u(n);
+  async function list(prefix) {
+    const r = await fetch(url + '/storage/v1/object/list/' + bucket, { method: 'POST', cache: 'no-store', headers: H({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ prefix, limit: 1000, offset: 0, sortBy: { column: 'name', order: 'desc' } }) });
+    if (!r.ok) throw new Error('목록 실패 (' + r.status + ')');
+    return r.json();
+  }
+  async function putObj(objKey, text) {
+    const r = await fetch(url + '/storage/v1/object/' + bucket + '/' + objKey, { method: 'POST', headers: H({ 'Content-Type': 'text/plain;charset=UTF-8', 'x-upsert': 'true' }), body: new Blob([text], { type: 'text/plain' }) });
+    if (!r.ok) throw new Error('올리기 실패 (' + r.status + ') ' + (await r.text()).slice(0, 120));
+  }
+  // <시각>_<이름>_<좌표계>[_<만료일>].<확장자>
+  const RX = /^(\d+)_([A-Za-z0-9_-]+)_(\d{4})(?:_(\d{8}))?\.(dxf|xml)$/;
+  return {
+    kind: 'Supabase',
+    async projects() { return (await list('')).filter(o => !o.id && /^p_[A-Za-z0-9_-]+$/.test(o.name)).map(o => { try { return unb64u(o.name.slice(2)); } catch (e) { return null; } }).filter(Boolean); },
+    async list(p) {
+      const fd = folder(p);
+      return (await list(fd)).filter(o => o.id && RX.test(o.name)).map(o => { const m = o.name.match(RX); let n = o.name; try { n = unb64u(m[2]); } catch (e) { }
+        return { key: fd + '/' + o.name, name: n, ver: o.updated_at || o.id, epsg: +m[3], at: +m[1], exp: m[4] || '' }; });
+    },
+    async get(k) { const r = await fetch(url + '/storage/v1/object/public/' + bucket + '/' + k, { cache: 'no-store' }); if (!r.ok) throw new Error('받기 실패'); return r.text(); },
+    async put(p, name, text, epsg, exp) { const k = folder(p) + '/' + Date.now() + '_' + b64u(name) + '_' + epsg + (exp ? '_' + exp : '') + '.' + (/\.dxf$/i.test(name) ? 'dxf' : 'xml'); await putObj(k, text); return k; },
+    async del(k) { const r = await fetch(url + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: H({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefixes: [k] }) }); if (!r.ok) throw new Error('지우기 실패 (' + r.status + ')'); },
+    async mkproj(p) { await putObj(folder(p) + '/.keep', 'project'); }
+  };
+}
+
+const store = CFG.NAS_API ? makeNasStore(CFG.NAS_API) : (CFG.SUPABASE_URL && CFG.SUPABASE_KEY) ? makeSupabaseStore(CFG.SUPABASE_URL, CFG.SUPABASE_KEY) : null;
+const shareOn = () => !!store;
+
+let projects = LS.get('projects', []);
+async function loadProjects() {
+  if (!shareOn()) return;
+  try { projects = (await store.projects()).sort((x, y) => x.localeCompare(y, 'ko')); LS.set('projects', projects); }
+  catch (e) { if (e.auth) toast(e.message, 4000); }
+  renderProjectBar();
+}
+function renderProjectBar() {
+  const bar = $('#projBar'); if (!shareOn()) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  const all = projects.slice(); if (curProject && !all.includes(curProject)) all.unshift(curProject);
+  const sel = $('#projSel');
+  sel.innerHTML = (curProject ? '' : '<option value="">프로젝트를 고르세요</option>') + all.map(n => '<option' + (n === curProject ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+}
+function setProject(n) {
+  curProject = n; LS.set('project', n);
+  renderProjectBar(); renderFileList(); rebuildRoutes();
+  syncShared(true).then(() => { const f = curFiles()[0]; if (f) fitFile(f); });
+}
+
+let syncing = Promise.resolve();
+function syncShared(quiet) { syncing = syncing.then(() => syncOnce(quiet)).catch(() => {}); return syncing; }
+async function syncOnce(quiet) {
+  if (!shareOn() || !curProject) return;
+  const proj = curProject;
+  let list;
+  try { list = await store.list(proj); }
+  catch (e) { if (!quiet || e.auth) toast(e.auth ? e.message : '공유 노선 목록을 못 받았습니다.', 4000); return; } // 인터넷이 안 되면 저장해 둔 것 그대로
+  if (proj !== curProject) return;
+  // 보관 기간이 지난 파일: 목록에서 빼고 서버에서 지움 (앱을 여는 사람이 대신 정리)
+  const expired = list.filter(o => isExpired(o.exp));
+  list = list.filter(o => !isExpired(o.exp));
+  for (const o of expired) store.del(o.key).catch(() => {});
+  let changed = false;
+  const ids = new Set(list.map(o => 'sv:' + o.key));
+  for (const f of files.filter(f => f.shared && f.project === proj && !ids.has(f.id))) { await DB.del(f.id); delete parsed[f.id]; changed = true; }
+  files = files.filter(f => !(f.shared && f.project === proj) || ids.has(f.id));
+  for (const o of list) {
+    const id = 'sv:' + o.key;
+    const old = files.find(f => f.id === id);
+    if (old && old.sha === o.ver) continue;
+    try {
+      const text = await store.get(o.key);
+      const f = { id, objKey: o.key, project: proj, name: o.name, type: /\.dxf$/i.test(o.name) ? 'dxf' : 'landxml', epsg: old ? old.epsg : o.epsg, text,
+        visible: old ? old.visible : true, hidden: old ? old.hidden : {}, shared: true, sha: o.ver, at: o.at, exp: o.exp };
+      delete parsed[id];
+      files = files.filter(x => x.id !== id); files.push(f);
+      await DB.put(f); changed = true;
+    } catch (e) { }
+  }
+  files.sort((x, y) => (y.shared ? 1 : 0) - (x.shared ? 1 : 0) || (y.at || 0) - (x.at || 0));
+  if (changed && proj === curProject) { renderFileList(); rebuildRoutes(); if (!quiet) toast('공유 노선을 새로 받았습니다.'); }
+}
+
+$('#projSel').onchange = e => setProject(e.target.value);
+$('#projNew').onclick = async () => {
+  const n = (prompt('새 프로젝트 이름 (예: 민락~고산 연결도로)') || '').trim();
+  if (!n) return;
+  if (projects.includes(n)) { setProject(n); return; }
+  try { await store.mkproj(n); } catch (e) { toast(e.message, 4000); return; }
+  projects.push(n); projects.sort((x, y) => x.localeCompare(y, 'ko')); LS.set('projects', projects);
+  setProject(n); toast('[' + n + '] 프로젝트를 만들었습니다. 노선 파일을 올려 주세요.');
+};
 
 // ================= 주제도 =================
 let themeOn = LS.get('themes', []);
@@ -630,12 +811,16 @@ document.querySelectorAll('#tickSeg button').forEach(b => {
 });
 $('#origin').textContent = DOMAIN;
 $('#keyInput').value = LS.get('key', '');
+if (store && store.kind === 'NAS') { $('#teamBox').style.display = 'block'; $('#teamInput').value = LS.get('team', ''); }
+$('#teamSave').onclick = () => { LS.set('team', $('#teamInput').value.trim()); toast('팀 코드를 저장했습니다.'); loadProjects(); syncShared(false); };
 $('#keySave').onclick = () => { LS.set('key', $('#keyInput').value.trim()); setBase(baseName); rebuildThemes(); toast(key() ? '인증키를 저장했습니다.' : '인증키가 비어 있습니다.'); };
 
 const crsSel = $('#fileCrs');
 Object.keys(C.CRS).forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = '좌표계: ' + C.CRS[k].name + ' (EPSG:' + k + ')'; crsSel.appendChild(o); });
 crsSel.value = LS.get('epsg', CFG.DEFAULT_EPSG || 5186);
 crsSel.onchange = () => LS.set('epsg', +crsSel.value);
+$('#keepDays').value = String(LS.get('keepDays', 7));
+$('#keepDays').onchange = () => { const d = keepDays(); $('#keepDays').value = d; LS.set('keepDays', d); };
 
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -643,12 +828,15 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ 
 (async function start() {
   setBase(baseName);
   rebuildThemes(); renderThemeList();
-  try { await DB.open(); files = await DB.all(); } catch (e) { toast('이 브라우저는 파일 저장을 지원하지 않아 새로고침하면 노선이 지워집니다.'); }
+  try { await DB.open(); files = await DB.all(); for (const f of files.filter(f => isExpired(f.exp))) await DB.del(f.id); files = files.filter(f => !isExpired(f.exp)); } catch (e) { toast('이 브라우저는 파일 저장을 지원하지 않아 새로고침하면 노선이 지워집니다.'); }
   renderFileList(); rebuildRoutes();
+  $('#routeHint').textContent = shareOn() ? '올린 노선은 이 프로젝트를 고른 모든 사람에게 보입니다. 좌표계를 먼저 고르고 올리세요.' : '올린 노선은 이 기기에만 저장됩니다. (공유 저장공간 미설정)';
+  renderProjectBar(); loadProjects(); syncShared(true);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadProjects(); syncShared(true); } });
   if (!key()) { toast('설정 탭에서 브이월드 인증키를 넣으면 지도가 나옵니다.', 4000); document.querySelector('#tabs [data-t=set]').click(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
-window.__fm = { map, routeSource, files: () => files, rebuildRoutes, onPos, addFiles };
+window.__fm = { syncShared, setProject, loadProjects, map, routeSource, files: () => files, rebuildRoutes, onPos, addFiles };
 })();
 </script>
 </body>
